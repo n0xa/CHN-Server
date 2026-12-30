@@ -52,7 +52,7 @@ jobs:
 
       - name: Generate config.py
         run: |
-          python generateconfig.py unattended admin@localhost \
+          python generateconfig.py unattended -e admin@localhost \
             --base_url http://localhost \
             --mongo_host localhost --mongo_port 27017 \
             --hpfeeds_host localhost --hpfeeds_port 10000 \
