@@ -162,12 +162,25 @@ generate_config () {
   if [[ "${1}" == "--no-db-init" ]]
   then
     echo 'null'
-    return
   else
     python3 initdatabase.py
     echo $!
-    return $?
   fi
+
+  # initdatabase.py runs as root and creates /opt/sqlite/mhn.db root:root, but
+  # the uWSGI workers drop to www-data and must be able to write the database
+  # (e.g. flask-security remember-me sessions), so fix ownership after it runs.
+  make_sqlitedir
+
+  return $?
+}
+
+make_sqlitedir () {
+
+  cd /opt
+
+  mkdir -p /opt/sqlite
+  chown -R www-data:www-data /opt/sqlite
 }
 
 make_logdir () {
