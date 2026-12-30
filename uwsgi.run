@@ -214,7 +214,7 @@ main () {
              --module mhn:mhn \
              --chmod-socket=666 \
              --buffer-size 04960 \
-             --master --uid www-data --gid www-data \
+             --master --single-interpreter --uid www-data --gid www-data \
              --manage-script-name --mount ${custom_url_path}=mhn:mhn
 }
 

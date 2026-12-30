@@ -1,9 +1,9 @@
-# Use Python 3.12 official image
-FROM python:3.12-slim-bookworm
+# Use Python 3.15 official image
+FROM python:3.15-slim-bookworm
 
 LABEL maintainer="n0xa"
 LABEL name="chnserver"
-LABEL version="2.2.3"
+LABEL version="2.3.0"
 LABEL release="1"
 LABEL summary="Community Honey Network Server - Modernized"
 LABEL description="Multi-honeypot sensor management, uses a network of VMs and a centralized server for management."
@@ -12,10 +12,10 @@ LABEL changelog-url="https://github.com/n0xa/CHN-Server/commits/master"
 
 VOLUME /tls
 
-ENV TZ "America/New_York"
-ENV DEBIAN_FRONTEND "noninteractive"
-ENV PYTHONUNBUFFERED 1
-ENV PYTHONDONTWRITEBYTECODE 1
+ENV TZ=America/New_York
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
 
 # Install system dependencies
 RUN apt-get update \
@@ -59,11 +59,13 @@ RUN mkdir -p /etc/service/nginx /etc/service/uwsgi
 
 # Create nginx runit conf
 COPY nginx.run /etc/service/nginx/run
-RUN chmod 755 /etc/service/nginx/run
+RUN sed -i 's/\r$//' /etc/service/nginx/run \
+    && chmod 755 /etc/service/nginx/run
 
 # Create uwsgi runit conf
 COPY uwsgi.run /etc/service/uwsgi/run
-RUN chmod 755 /etc/service/uwsgi/run
+RUN sed -i 's/\r$//' /etc/service/uwsgi/run \
+    && chmod 755 /etc/service/uwsgi/run
 
 # Create log file for uwsgi
 RUN mkdir -p /var/log/mhn \

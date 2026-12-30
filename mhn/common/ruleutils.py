@@ -9,11 +9,11 @@ def _parse_plain(r):
     Adapted from: jasonish/idstools.py at GitHub.
     """
     option_patterns = (
-        re.compile("(msg)\s*:\s*\"(.*?)\";"),
-        re.compile("(sid)\s*:\s*(\d+);"),
-        re.compile("(rev)\s*:\s*(\d+);"),
-        re.compile("(reference)\s*:\s*(.*?);"),
-        re.compile("(classtype)\s*:\s*(.*?);"),
+        re.compile(r'(msg)\s*:\s*"(.*?)";'),
+        re.compile(r'(sid)\s*:\s*(\d+);'),
+        re.compile(r'(rev)\s*:\s*(\d+);'),
+        re.compile(r'(reference)\s*:\s*(.*?);'),
+        re.compile(r'(classtype)\s*:\s*(.*?);'),
     )
     actions = ("alert", "log", "pass", "activate",
             "dynamic", "drop", "reject", "sdrop")

@@ -4,6 +4,24 @@ import testinfra
 import time
 import sys
 
+if sys.platform == "win32":
+    # testinfra 11.0 encodes commands to bytes before Popen, but Python
+    # 3.15 rejects bytes args on Windows. Keep commands as str locally.
+    from testinfra.backend.base import BaseBackend
+    from testinfra.backend.docker import DockerBackend
+
+    BaseBackend.encode = lambda self, data: data
+
+    # Docker commands run through cmd.exe -> docker.exe on Windows hosts,
+    # which mangles testinfra's POSIX-style single quotes. Double quotes
+    # survive the hop and reach /bin/sh -c intact.
+    def _win_quote(command, *args):
+        if not args:
+            return command
+        return command % tuple('"{}"'.format(a) for a in args)
+
+    DockerBackend.quote = staticmethod(_win_quote)
+
 
 # scope='session' uses the same container for all the tests;
 # scope='function' uses a new container per test function.

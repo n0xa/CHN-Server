@@ -1,8 +1,14 @@
 from math import ceil
+from datetime import datetime, timezone
 
 from flask import jsonify, g
 
 from mhn.constants import PAGE_SIZE
+
+
+def utcnow():
+    """Naive UTC datetime, replacing the deprecated datetime.utcnow()."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def error_response(message, status_code=400):

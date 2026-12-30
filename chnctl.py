@@ -5,7 +5,7 @@
 # Eventually follow the -ctl model (apachectl, rabbitmqctl)
 # and add support for add_user, change_password, etc etc
 
-from flask_security.utils import encrypt_password
+from flask_security.utils import hash_password as encrypt_password
 from mhn.auth.models import User
 from mhn import mhn, db
 import argparse
