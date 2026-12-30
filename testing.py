@@ -37,6 +37,9 @@ HPFEEDS_PORT = 10000
 FEED_AUTH_REQUIRED = False
 SQLALCHEMY_TRACK_MODIFICATIONS = False
 SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
+# Keep rate limiting in-process for tests; production uses redis (see
+# config.py.template).
+RATELIMIT_STORAGE_URI = 'memory://'
 SECURITY_PASSWORD_HASH = 'bcrypt'
 SECURITY_PASSWORD_SALT = 'chn-testing-salt'
 SECURITY_LOGIN_URL = '/ui/login/'
