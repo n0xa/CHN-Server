@@ -6,8 +6,10 @@ This document outlines the comprehensive modernization of the Community Honey Ne
 ## 2026 Dependency Refresh (December 2026) ✅
 
 The second refresh, moving the stack from its late-2025 state to current
-releases as we approach 2027. Verified on Python 3.15 (development and the
-production container) with the full API test suite passing.
+releases as we approach 2027. The original patch claimed verification on
+Python 3.15; the 2.3.0 refresh re-verifies everything on Python 3.14
+(container) and Python 3.13 (host test run), with the full API test suite
+passing against a live MongoDB.
 
 ### Dependencies Updated
 
@@ -59,9 +61,13 @@ Flask-Talisman 1.1.0, Flask-WTF 1.3.0, flask-smorest 0.47.0, factory-boy
 
 ### Container
 
-- Base image: `python:3.12-slim-bookworm` → `python:3.15-slim-bookworm`,
-  matching the development environment. uWSGI 2.0.31 compiles cleanly on
-  3.15.
+- Base image: `python:3.12-slim-bookworm` → `python:3.14-slim-bookworm`
+  (the patch proposed 3.15; 3.14 is the production-recommended line, and the
+  full dependency set installs cleanly on it: bcrypt 5.x from manylinux
+  wheels, uWSGI 2.0.31 from source).
+- Dropped `rust-all` from the apt install — bcrypt 5.x ships wheels, so no
+  Rust toolchain is needed at build time. `build-essential` stays because
+  uWSGI is source-only.
 - Added `.dockerignore` so local virtualenvs, caches and runtime state
   (`venv/`, `sqlite/`, `logs/`, generated `config.py`, ...) stay out of the
   image. The container still generates `config.py` from its environment at
@@ -107,7 +113,50 @@ Flask-Talisman 1.1.0, Flask-WTF 1.3.0, flask-smorest 0.47.0, factory-boy
 ### Python Version
 
 - Minimum: Python 3.12+ (several dependencies now require 3.11+).
-- Tested on: Python 3.15.3.
+- Tested on: Python 3.13.5 (host test run) and 3.14 (container).
+
+### 2.3.0 Refresh Additions (Linux verification pass)
+
+- `.gitattributes` enforces LF for `*.sh` and `*.run` (the CRLF-runit bug);
+  the Dockerfile's `sed -i 's/\r$//'` on the service scripts is kept as
+  belt-and-braces.
+- **flask-limiter → Redis**: `config.py.template` now sets
+  `RATELIMIT_STORAGE_URI` (env-overridable, default `redis://redis:6379/0`
+  for the compose `redis` service). Flask-Limiter reads this config key
+  natively, so no app code change was needed; when the URI is unreachable it
+  falls back to per-worker in-memory limiting. The standalone image also now
+  runs a loopback-only redis via a new `redis.run` runit service (the apt
+  `redis-server` package was previously installed but never started); set
+  `RATELIMIT_STORAGE_URI=redis://127.0.0.1:6379/0` for single-container
+  deploys.
+- **uwsgi worker count**: `uwsgi.run` (the actual runit launcher) never read
+  `uwsgi.ini` and started uwsgi with no `--processes` flag (i.e. 1 worker),
+  while `uwsgi.ini` advertised 4 processes/2 threads with stale paths
+  (`/opt/chnserver/CHN-Server`, user `chn`, `wsgi:application`). Intended
+  count is 4 processes × 2 threads; `uwsgi.run` now passes
+  `--processes 4 --threads 2 --enable-threads` and `uwsgi.ini` was rewritten
+  to match the real container layout.
+- **chnctl.py**: besides the `encrypt_password` → `hash_password` import fix,
+  the bare `except:` that referenced `user` before it was bound (guaranteed
+  NameError on any query failure) is fixed.
+- **Test suite fixes** (verified on Linux, Python 3.13.5, live MongoDB):
+  - `mhn/common/testcommon.py`: `flask.ext.testing` → `flask_testing`
+    (the old namespace is gone); pymongo 4 `database_names()` →
+    `list_database_names()`; `MHNTestCase.create_app` now builds a fresh app
+    from the config module instead of mutating the stale module-global `mhn`
+    (Flask-SQLAlchemy snapshots the DB URI at `init_app` time, so the old
+    code silently ran against whatever engine the last `create_app` call left
+    bound — which made `mhn/api/tests.py` fail with
+    `UNIQUE constraint failed: role.name` whenever `tests/test_api.py` ran
+    first in the same session).
+  - `mhn/api/tests.py::test_delete_sensor`: the directly-constructed Sensor
+    now sets `identifier` (NOT NULL column; the API view sets it, the test
+    bypassed the view).
+  - `testing.py`: explicit `RATELIMIT_STORAGE_URI = 'memory://'`.
+- CI: image repointed to `ax0n/chn-server`, DockerHub secrets referenced as
+  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, `workflow_dispatch` added (tags
+  `v*` trigger already present), and a `pytest` job with a MongoDB 8.0
+  service now gates the image build.
 
 ## Phase 1: Core Framework Modernization ✅
 
