@@ -35,6 +35,14 @@ MONGODB_PORT = {{MONGODB_PORT}}
 HPFEEDS_HOST = '{{HPFEEDS_HOST}}'
 HPFEEDS_PORT = {{HPFEEDS_PORT}}
 
+# Flask-Limiter storage. Compose deployments resolve the `redis` service;
+# standalone containers run a loopback redis (see redis.run) — set
+# RATELIMIT_STORAGE_URI=redis://127.0.0.1:6379/0 there. If the URI is
+# unreachable, Flask-Limiter logs a warning and falls back to in-memory
+# limiting (per-worker, so effectively no shared rate limit).
+RATELIMIT_STORAGE_URI = os.environ.get('RATELIMIT_STORAGE_URI',
+                                       'redis://redis:6379/0')
+
 # Other settings.
 FEED_AUTH_REQUIRED = False
 SQLALCHEMY_TRACK_MODIFICATIONS = True

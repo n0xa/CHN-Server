@@ -7,7 +7,7 @@ from flask_security.utils import hash_password as hash
 from flask_mail import Mail
 from werkzeug.datastructures import ETags
 from xml.etree.ElementTree import Element, SubElement, tostring
-from datetime import datetime
+from datetime import datetime, timezone
 import xml.dom.minidom
 import xmltodict
 import uuid
@@ -46,8 +46,8 @@ class AtomFeed:
             'content_type': content_type,
             'author': author,
             'url': url,
-            'updated': updated or datetime.utcnow(),
-            'published': published or datetime.utcnow(),
+            'updated': updated or datetime.now(timezone.utc),
+            'published': published or datetime.now(timezone.utc),
             'id': id or url
         }
         self.entries.append(entry)
@@ -69,7 +69,7 @@ class AtomFeed:
         id_elem.text = self.id
         
         updated_elem = SubElement(feed, 'updated')
-        updated_elem.text = datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
+        updated_elem.text = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         
         for entry_data in self.entries:
             entry = SubElement(feed, 'entry')
@@ -434,7 +434,8 @@ def create_clean_db():
         for honeypot, deploypath in sorted(deployscripts.items()):
             with open(deploypath, 'r') as deployfile:
                 initdeploy = DeployScript()
-                initdeploy.script = deployfile.read()
+                # Normalize CRLF so scripts stay executable on sensor VMs.
+                initdeploy.script = deployfile.read().replace('\r\n', '\n')
                 initdeploy.notes = 'Initial deploy script for {}'.format(honeypot)
                 initdeploy.user = superuser
                 initdeploy.name = honeypot
@@ -506,7 +507,8 @@ def reload_scripts():
     for honeypot, deploypath in sorted(deployscripts.items()):
         with open(deploypath, 'r') as deployfile:
             initdeploy = DeployScript()
-            initdeploy.script = deployfile.read()
+            # Normalize CRLF so scripts stay executable on sensor VMs.
+            initdeploy.script = deployfile.read().replace('\r\n', '\n')
             initdeploy.notes = 'Vanilla deploy script for {}'.format(honeypot)
             initdeploy.user = superuser
             initdeploy.name = honeypot

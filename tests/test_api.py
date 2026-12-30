@@ -18,7 +18,8 @@ def app():
     app.config.update({
         'TESTING': True,
         'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
-        'WTF_CSRF_ENABLED': False,
+        'WTF_CSRF_ENABLED': True,
+        'SECURITY_CSRF_IGNORE_UNAUTH_ENDPOINTS': False,
         'SECRET_KEY': 'test-secret-key',
         'STRUCTURED_LOGGING': False,
     })
@@ -41,35 +42,55 @@ def auth_headers():
     return {'Authorization': 'Bearer test-token'}
 
 
+@pytest.fixture
+def deploy_key(app):
+    """Deploy key configured for sensor registration"""
+    return app.config['DEPLOY_KEY']
+
+
+@pytest.fixture
+def mock_clio():
+    """Patch Clio in both the API views and the Sensor model.
+
+    Sensor.to_dict() reaches into Clio for its authkey secret, so both
+    import sites must be mocked to keep tests free of MongoDB.
+    """
+    with patch('mhn.api.views.Clio') as views_clio, \
+            patch('mhn.api.models.Clio') as models_clio:
+        authkey = models_clio.return_value.authkey.get.return_value
+        authkey.secret = 'test-secret'
+        authkey.publish = ['dionaea.capture']
+        yield views_clio
+
+
 class TestSensorAPI:
     """Test sensor management API endpoints"""
     
-    def test_create_sensor_success(self, client, auth_headers):
+    def test_create_sensor_success(self, client, auth_headers, deploy_key, mock_clio):
         """Test successful sensor creation"""
         sensor_data = {
             'name': 'test-sensor',
             'hostname': 'test.example.com',
-            'honeypot': 'dionaea'
+            'honeypot': 'dionaea',
+            'deploy_key': deploy_key
         }
         
-        with patch('mhn.api.views.Clio') as mock_clio:
-            mock_clio.return_value.authkey.new.return_value.post.return_value = None
-            
-            response = client.post(
-                '/api/sensor/',
-                data=json.dumps(sensor_data),
-                headers={**auth_headers, 'Content-Type': 'application/json'}
-            )
+        response = client.post(
+            '/api/sensor/',
+            data=json.dumps(sensor_data),
+            headers={**auth_headers, 'Content-Type': 'application/json'}
+        )
             
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data['name'] == 'test-sensor'
         assert 'uuid' in data
     
-    def test_create_sensor_missing_fields(self, client, auth_headers):
+    def test_create_sensor_missing_fields(self, client, auth_headers, deploy_key):
         """Test sensor creation with missing required fields"""
         sensor_data = {
-            'name': 'test-sensor'
+            'name': 'test-sensor',
+            'deploy_key': deploy_key
             # Missing hostname and honeypot
         }
         
@@ -81,29 +102,25 @@ class TestSensorAPI:
         
         assert response.status_code == 400
     
-    def test_rate_limiting(self, client, auth_headers):
+    def test_rate_limiting(self, client, auth_headers, deploy_key, mock_clio):
         """Test rate limiting on sensor creation"""
-        sensor_data = {
-            'name': 'test-sensor',
-            'hostname': 'test.example.com',
-            'honeypot': 'dionaea'
-        }
-        
-        with patch('mhn.api.views.Clio') as mock_clio:
-            mock_clio.return_value.authkey.new.return_value.post.return_value = None
+        # Make requests up to the rate limit
+        for i in range(11):  # Rate limit is 10 per minute
+            response = client.post(
+                '/api/sensor/',
+                data=json.dumps({
+                    'name': f'sensor-{i}',
+                    'hostname': 'test.example.com',
+                    'honeypot': 'dionaea',
+                    'deploy_key': deploy_key,
+                }),
+                headers={**auth_headers, 'Content-Type': 'application/json'}
+            )
             
-            # Make requests up to the rate limit
-            for i in range(11):  # Rate limit is 10 per minute
-                response = client.post(
-                    '/api/sensor/',
-                    data=json.dumps({**sensor_data, 'name': f'sensor-{i}'}),
-                    headers={**auth_headers, 'Content-Type': 'application/json'}
-                )
-                
-                if i < 10:
-                    assert response.status_code == 200
-                else:
-                    assert response.status_code == 429  # Too Many Requests
+            if i < 10:
+                assert response.status_code == 200
+            else:
+                assert response.status_code == 429  # Too Many Requests
 
 
 class TestSecurityHeaders:

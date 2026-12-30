@@ -1,6 +1,5 @@
 import string
 from random import choice
-from datetime import datetime
 
 from sqlalchemy import UniqueConstraint, func
 
@@ -8,6 +7,7 @@ from mhn import db
 from mhn.api import APIModel
 from mhn.auth.models import User
 from mhn.common.clio import Clio
+from mhn.common.utils import utcnow
 
 
 class Sensor(db.Model, APIModel):
@@ -38,7 +38,7 @@ class Sensor(db.Model, APIModel):
     uuid = db.Column(db.String(36), unique=True, nullable=False)
     name = db.Column(db.String(50), nullable=False)
     created_date = db.Column(
-            db.DateTime(), default=datetime.utcnow, nullable=False)
+            db.DateTime(), default=utcnow, nullable=False)
     ip = db.Column(db.String(15), nullable=True)
     hostname = db.Column(db.String(50), nullable=False)
     identifier = db.Column(db.String(50), unique=True, nullable=False)
@@ -100,7 +100,7 @@ class DeployScript(db.Model, APIModel):
     id = db.Column(db.Integer, primary_key=True)
     script = db.Column(db.String(102400))
     date = db.Column(
-             db.DateTime(), default=datetime.utcnow)
+             db.DateTime(), default=utcnow)
     notes = db.Column(db.String(140))
     name = db.Column(db.String(140))
     user_id = db.Column(db.Integer, db.ForeignKey(User.id))

@@ -1,0 +1,21 @@
+# Version control
+.git/
+.gitignore
+.github/
+
+# Local virtualenvs and caches
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local runtime state (regenerated in the container)
+sqlite/
+logs/
+storage/
+config.py
+.development.env
+TODO
+*.swp
+mhn/static/mhn.rules

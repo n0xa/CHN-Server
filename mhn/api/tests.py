@@ -43,6 +43,7 @@ class SensorTestCase(MHNTestCase):
         # Create sensor and respective authkey.
         sensor = Sensor(**data)
         sensor.uuid = str(uuid1())
+        sensor.identifier = sensor.uuid
         self.clio.authkey.new(**sensor.new_auth_dict()).post()
         db.session.add(sensor)
         db.session.commit()

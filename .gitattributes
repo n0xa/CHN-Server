@@ -1,0 +1,5 @@
+# Enforce LF line endings for shell/runit scripts. The CRLF-runit bug
+# (#!/bin/bash\r -> "unable to start ./run: file does not exist") is real;
+# the Dockerfile also strips \r from the service scripts as belt-and-braces.
+*.sh text eol=lf
+*.run text eol=lf

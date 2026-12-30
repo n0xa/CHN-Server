@@ -1,5 +1,8 @@
 ---
-# This is a basic workflow to help you get started with Actions
+# CI workflow. Test (pytest) jobs run automatically on tag pushes/PRs.
+# The docker buildx/push job is gated to manual workflow_dispatch only —
+# images are currently built and pushed manually (architect decision,
+# 2.3.0 refresh; no CI/CD for image publishing for now).
 
 name: CI
 
@@ -16,16 +19,64 @@ on:
       - master
   schedule:
     - cron: '0 12 * * *'
+  workflow_dispatch:
+
+env:
+  DOCKER_IMAGE: ax0n/chn-server
 
 jobs:
-  buildx:
+  pytest:
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Generate config.py
+        run: |
+          python generateconfig.py unattended admin@localhost \
+            --base_url http://localhost \
+            --mongo_host localhost --mongo_port 27017 \
+            --hpfeeds_host localhost --hpfeeds_port 10000 \
+            --secret_key ci-secret-key --deploy_key ci-deploy-key \
+            --password ci-onetime-password
+
+      - name: Run tests
+        env:
+          # config.py defaults to redis://redis:6379/0 (compose service
+          # name); in CI the redis service is on localhost.
+          RATELIMIT_STORAGE_URI: redis://localhost:6379/0
+        run: |
+          python -m pytest tests/ mhn/api/tests.py -v
+
+  buildx:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    needs: pytest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
 
       - name: Cache Docker layers
-        uses: actions/cache@v2.1.4
+        uses: actions/cache@v4
         id: cache
         with:
           path: /tmp/.buildx-cache
@@ -36,7 +87,7 @@ jobs:
       - name: Prepare
         id: prepare
         run: |
-          DOCKER_IMAGE=stingar/chn-server
+          DOCKER_IMAGE=${{ env.DOCKER_IMAGE }}
           DOCKER_PLATFORMS=linux/amd64
           VERSION=${GITHUB_REF##*/}
 
@@ -52,25 +103,21 @@ jobs:
             TAGS="$TAGS --tag ${DOCKER_IMAGE}:latest"
           fi
 
-          echo ::set-output name=docker_image::${DOCKER_IMAGE}
-          echo ::set-output name=version::${VERSION}
-          echo ::set-output name=buildx_args::--platform ${DOCKER_PLATFORMS} \
-            --build-arg VERSION=${VERSION} \
-            --build-arg BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ') \
-            --build-arg VCS_REF=${GITHUB_SHA::8} \
-            ${TAGS} --file ./Dockerfile ./
+          echo "docker_image=${DOCKER_IMAGE}" >> $GITHUB_OUTPUT
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "buildx_args=--platform ${DOCKER_PLATFORMS} --build-arg VERSION=${VERSION} --build-arg BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ') --build-arg VCS_REF=${GITHUB_SHA::8} ${TAGS} --file ./Dockerfile ./" >> $GITHUB_OUTPUT
 
       - name: Available platforms
         run: echo ${{ steps.buildx.outputs.platforms }}
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v1
+        uses: docker/setup-qemu-action@v3
         with:
           platforms: all
 
       - name: Set up Docker Buildx
         id: buildx
-        uses: docker/setup-buildx-action@v1
+        uses: docker/setup-buildx-action@v3
         with:
           version: latest
 
@@ -84,10 +131,10 @@ jobs:
       - name: Docker Login
         if: success() && github.event_name != 'pull_request'
         env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          echo "${DOCKER_PASSWORD}" | docker login --username "${DOCKER_USERNAME}" --password-stdin
+          echo "${DOCKERHUB_TOKEN}" | docker login --username "${DOCKERHUB_USERNAME}" --password-stdin
 
       - name: Docker Buildx (push)
         if: success() && github.event_name != 'pull_request'

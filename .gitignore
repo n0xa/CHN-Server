@@ -9,3 +9,4 @@ venv/
 sqlite/
 logs/
 .claude/
+mhn/common/test-mhn.db

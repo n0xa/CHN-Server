@@ -1,0 +1,6 @@
+#!/bin/bash
+# Local redis for flask-limiter storage in standalone (single-container)
+# deployments. Bound to loopback only; no persistence needed for rate
+# limiting. Compose deployments override RATELIMIT_STORAGE_URI to point at
+# the dedicated redis service container instead.
+exec /usr/bin/redis-server --bind 127.0.0.1 --port 6379 --save '' --appendonly no

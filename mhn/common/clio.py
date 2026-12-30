@@ -89,7 +89,7 @@ class ResourceMixin(object):
 
         if 'hours_ago' in dirty:
             clean['timestamp'] = {
-                '$gte': datetime.datetime.utcnow() - datetime.timedelta(hours=int(dirty['hours_ago']))
+                '$gte': datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=int(dirty['hours_ago']))
             }
 
         return clean
@@ -241,8 +241,7 @@ class Session(ResourceMixin):
                 query.pop(field_name)
             else:
                 query[field_name] = integer
-            finally:
-                return query
+            return query
 
         intfields = ('destination_port', 'source_port',)
         for field in intfields:
