@@ -7,7 +7,7 @@
 #   e.g. sudo bash deploy.sh https://mhn.h-i-r.net AyBab7u
 #
 # ARCH ($3) is accepted for UI-compat (the Deploy tab appends "-arm" when
-# the ARM architecture dropdown is selected) but is ignored: ax0n/dionaea:2.3.0
+# the ARM architecture dropdown is selected) but is ignored: ax0n/dionaea:2.3.1
 # is multi-arch (linux/amd64 + linux/arm/v7 + linux/arm64), so Docker pulls
 # the right manifest automatically.
 #
@@ -59,7 +59,7 @@ DEPLOY=$2
 ARCH=${3:-}
 SERVER=$(echo "${URL}" | awk -F/ '{print $3}')
 
-VERSION=2.3.0
+VERSION=2.3.1
 IMAGE=ax0n/dionaea
 
 SSHD_PORT=2101
