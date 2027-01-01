@@ -9,7 +9,6 @@ TAGS=""
 
 echo 'Creating docker-compose.yml...'
 cat << EOF > ./docker-compose.yml
-version: '3'
 services:
     uhp:
         image: stingar/uhp${ARCH}:${VERSION}
@@ -61,5 +60,5 @@ EOF
 echo 'Done!'
 echo ''
 echo ''
-echo 'Type "docker-compose ps" to confirm your honeypot is running'
-echo 'You may type "docker-compose logs" to get any error or informational logs from your honeypot'
+echo 'Type "docker compose ps" to confirm your honeypot is running'
+echo 'You may type "docker compose logs" to get any error or informational logs from your honeypot'
