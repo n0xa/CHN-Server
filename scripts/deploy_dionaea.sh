@@ -185,6 +185,24 @@ ensure_sshd_port() {
   fi
 }
 
+ensure_ufw_ftp_pasv() {
+  # Dionaea FTP PASV data connections come from the kernel ephemeral port
+  # range (default 32768-60999). On a default-deny-ufw host these inbound
+  # data connections get refused, breaking passive transfers (banner/auth on
+  # :21 still work, which makes it look like FTP is half-broken). Allow the
+  # range idempotently; no-op when ufw is absent or inactive.
+  command -v ufw >/dev/null 2>&1 || { log 'ufw not present; skipping FTP PASV rule.'; return 0; }
+  ufw status 2>/dev/null | grep -q 'Status: active' || { log 'ufw not active; skipping FTP PASV rule.'; return 0; }
+  local lo hi
+  read lo hi < /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || { lo=32768; hi=60999; }
+  if ufw status numbered 2>/dev/null | grep -q "${lo}:${hi}/tcp"; then
+    log "ufw already allows the FTP PASV ephemeral range (${lo}-${hi})."
+    return 0
+  fi
+  ufw allow "${lo}:${hi}/tcp" comment 'ftp passive data' >/dev/null
+  log "ufw: allowed ${lo}:${hi}/tcp for dionaea FTP PASV data connections."
+}
+
 # ------------------------------------------------------------------ main
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -196,6 +214,7 @@ ensure_docker
 ensure_daemon_json
 ensure_zram
 ensure_sshd_port
+ensure_ufw_ftp_pasv
 
 APP_DIR=dionaea
 mkdir -p "${APP_DIR}"
