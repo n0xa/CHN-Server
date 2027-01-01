@@ -1,4 +1,6 @@
 #!/bin/bash
+# Deploys into ./dionaea/ so co-located honeypots don't clobber each other's
+# docker-compose.yml (same layout as deploy_dionaea_upstream.sh).
 
 URL=$1
 DEPLOY=$2
@@ -7,9 +9,11 @@ SERVER=$(echo ${URL} | awk -F/ '{print $3}')
 VERSION=1.9.1
 TAGS=""
 
+mkdir -p ./dionaea
+cd ./dionaea
+
 echo 'Creating docker-compose.yml...'
 cat << EOF > ./docker-compose.yml
-version: '3'
 services:
   dionaea:
     image: stingar/dionaea${ARCH}:${VERSION}
@@ -18,7 +22,6 @@ services:
       - configs:/etc/dionaea/
     ports:
       - "21:21"
-      - "23:23"
       - "42:42"
       - "135:135"
       - "445:445"
@@ -45,7 +48,7 @@ DEBUG=false
 
 # IP Address of the honeypot
 # Leaving this blank will default to the docker container IP
-IP_ADDRESS=
+IP_ADDRESS=`curl ifconfig.me`
 
 CHN_SERVER=${URL}
 DEPLOY_KEY=${DEPLOY}
@@ -86,3 +89,4 @@ echo ''
 echo ''
 echo 'Type "docker-compose ps" to confirm your honeypot is running'
 echo 'You may type "docker-compose logs" to get any error or informational logs from your honeypot'
+

@@ -1,4 +1,6 @@
 #!/bin/bash
+# Deploys into ./cowrie/ so co-located honeypots don't clobber each other's
+# docker-compose.yml (same layout as deploy_cowrie_upstream.sh).
 
 URL=$1
 DEPLOY=$2
@@ -7,17 +9,19 @@ SERVER=$(echo ${URL} | awk -F/ '{print $3}')
 VERSION=1.9.1
 TAGS=""
 
+mkdir -p ./cowrie
+cd ./cowrie
+
 echo 'Creating docker-compose.yml...'
 cat << EOF > ./docker-compose.yml
-version: '3'
 services:
   cowrie:
-    image: stingar/cowrie${ARCH}:${VERSION}
+    image: stingar/cowrie:${VERSION}
     restart: always
     volumes:
       - configs:/etc/cowrie
     ports:
-      - "2222:2222"
+      - "22:2222"
       - "23:2223"
     env_file:
       - cowrie.env
@@ -33,7 +37,7 @@ DEBUG=false
 
 # IP Address of the honeypot
 # Leaving this blank will default to the docker container IP
-IP_ADDRESS=
+IP_ADDRESS=`curl ifconfig.me`
 
 # CHN Server api to register to
 CHN_SERVER=${URL}
@@ -72,7 +76,7 @@ TAGS=${TAGS}
 # userdb.txt files which can influence the attractiveness of the honeypot.
 PERSONALITY=default
 
-# Configure your dionaea honeypot to upload any files downloaded from attackers to an S3-compatible object store
+# Configure your cowrie honeypot to upload any files downloaded from attackers to an S3-compatible object store
 S3_OUTPUT_ENABLED=false
 S3_ACCESS_KEY=access_key
 S3_SECRET_KEY=secret_key
@@ -82,5 +86,5 @@ EOF
 echo 'Done!'
 echo ''
 echo ''
-echo 'Type "docker-compose ps" to confirm your honeypot is running'
-echo 'You may type "docker-compose logs" to get any error or informational logs from your honeypot'
+echo 'Type "docker compose ps" to confirm your honeypot is running'
+echo 'You may type "docker compose logs" to get any error or informational logs from your honeypot'
