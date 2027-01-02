@@ -1,26 +1,67 @@
 #!/bin/bash
 #
-# Deploy the CHN dionaea sensor (ax0n/dionaea — DinoTools dionaea master +
-# hpfeeds ihandler, CHN bundle build) publishing to a CHN hpfeeds broker.
+# Deploy the CHN dionaea sensor (main-line cowrie/dionaea image + hpfeeds
+# ihandler) publishing to a CHN hpfeeds broker.
 #
 # Usage: deploy_dionaea.sh <CHN_SERVER_URL> <DEPLOY_KEY> [ARCH]
 #   e.g. sudo bash deploy.sh https://mhn.h-i-r.net AyBab7u
 #
 # ARCH ($3) is accepted for UI-compat (the Deploy tab appends "-arm" when
-# the ARM architecture dropdown is selected) but is ignored: ax0n/dionaea:2.3.1
-# is multi-arch (linux/amd64 + linux/arm/v7 + linux/arm64), so Docker pulls
-# the right manifest automatically.
+# the ARM architecture dropdown is selected) but is ignored: cowrie/dionaea
+# is multi-arch (linux/amd64 + linux/arm64), so Docker pulls the right
+# manifest automatically.
 #
-# Target hardware: anything from a Raspberry Pi 2 (BCM2836, ARMv7 32-bit,
-# 1GB RAM) up to Pi 3/4/5 / Zero 2W (arm64) and plain x86_64 VMs.
+# Target hardware: arm64 (Raspberry Pi 3/4/5, Zero 2W) or amd64. 32-bit
+# ARM (Pi 2 / arm/v7) is DEPRECATED. The old ax0n/dionaea wrapper builds
+# stay on DockerHub as legacy arm/v7 fallbacks; new deploys use the
+# genuine maintainer image, version-pinned (not :latest).
 #
-# Layout: everything lives in ./dionaea/ (docker-compose.yml, dionaea.env,
-# sensor.json, var/) so co-located honeypots (e.g. cowrie) never clobber
-# each other's compose file.
+# Image: cowrie/dionaea:0.12.0 — the latest tag actually PUBLISHED on
+# DockerHub (the GitHub repo is further along at v0.12.9, but the
+# DockerHub publish lags; pin what's published). trixie-slim runtime
+# (gdb/vim/nc inside for debugging), cap_net_bind_service baked in via
+# setcap — but the container still needs NET_ADMIN for the full service
+# set, which compose grants. libemu is gone upstream; the image ships
+# speakeasy-emulator + unicorn instead.
+#
+# Image behavior you need to know (verified against docker/entrypoint.sh
+# and modules/python/dionaea/hpfeeds.py at tag v0.12.0):
+#   - The entrypoint stages config on first run: if /opt/dionaea/etc/
+#     dionaea does NOT exist it copies the image's template/etc into it
+#     (same for var/lib and var/log from template/). With ./etc bind-
+#     mounted, that copy would land in the host dir. This script PRE-SEEDS
+#     ./etc and ./var from the image template itself (throwaway docker
+#     run), so the mount is complete from the start and the entrypoint
+#     never clobbers it.
+#   - The entrypoint has NO hpfeeds env handling. This script generates
+#     ./etc/dionaea/ihandlers-enabled/hpfeeds.yaml directly (dionaea.cfg
+#     loads ihandler_configs=@DIONAEA_CONFDIR@/ihandlers-enabled/*.yaml;
+#     keys per hpfeeds.py: server, port, ident, secret, reconnect_timeout).
+#   - dionaea drops privileges to its system `dionaea` user (useradd -r;
+#     the uid is NOT 1000 and typically differs from the host user, unlike
+#     the old ax0n builds), so the bind-mounted ./etc and ./var are
+#     chowned to the container's dionaea uid/gid — otherwise captures and
+#     the sqlite db fail to write.
+#   - The default blackhole.yaml listens on telnet 23/tcp; when cowrie is
+#     co-located (it owns host port 23) that collides. This script writes
+#     a blackhole.yaml with DNS/NTP only.
+#   - Known rough edge (documented, not fixed): dionaea's connection.c has
+#     a ~10s DNS-resolve timeout, so on a cold boot with DNS not yet up the
+#     first hpfeeds connect attempt burns that before retrying after
+#     reconnect_timeout. Harmless on arm64; the ax0n entrypoint's DNS-wait
+#     loop is not carried over.
+#
+# Dionaea runs in host network mode to get the full raw port spread (ftp
+# 21, 42, epmap 135, smb 445, mssql 1433, sip 5060, mysql 3306, memcache
+# 11211, mongodb 27017, mqtt 1883, pptp 1723, ...).
+#
+# Layout: everything lives in ./dionaea/ (docker-compose.yml, sensor.json,
+# etc/, var/) so co-located honeypots (e.g. cowrie) never clobber each
+# other's compose file.
 #
 # Idempotency: re-running is safe.
-#   - Registration is cached in ./dionaea/sensor.json; CHN-Server creates a
-#     NEW sensor row on every POST /api/sensor/ (and rate-limits 10/min),
+#   - Registration is cached in ./dionaea/sensor.json; CHN-Server creates
+#     a NEW sensor row on every POST /api/sensor/ (and rate-limits 10/min),
 #     so re-POSTing would spam the registry. Delete sensor.json to force a
 #     fresh registration.
 #   - Docker is installed via get.docker.com only if missing; /etc/docker/
@@ -32,13 +73,9 @@
 #   - zram swap is enabled via systemd-zram-generator (native on Raspberry
 #     Pi OS) only if no zram device is active. Colliding zram-tools is NOT
 #     installed.
-#
-# The ax0n/dionaea image is self-sufficient: its entrypoint generates
-# ihandlers-enabled/hpfeeds.yaml from the HPFEEDS_* env vars below (server,
-# port, ident, secret, reconnect_timeout). Dionaea runs in host network
-# mode to get the full raw port spread (ftp 21, 42, epmap 135, smb 445,
-# mssql 1433, sip 5060, mysql 3306, memcache 11211, mongodb 27017, mqtt
-# 1883, pptp 1723).
+#   - Template seed is a no-op when ./etc/dionaea already exists (cp -au);
+#     the hpfeeds.yaml/blackhole.yaml are rewritten from sensor.json every
+#     run so ident/secret never drift.
 #
 # The script self-completes: it ends with `docker compose up -d` +
 # `docker compose ps` inside ./dionaea/, so the one-liner from the CHN
@@ -59,8 +96,11 @@ DEPLOY=$2
 ARCH=${3:-}
 SERVER=$(echo "${URL}" | awk -F/ '{print $3}')
 
-VERSION=2.3.1
-IMAGE=ax0n/dionaea
+# Main-line maintainer image (amd64 + arm64). 0.12.0 is the latest
+# PUBLISHED DockerHub tag at time of writing (the GitHub repo is at v0.12.9
+# but the DockerHub publish lags). Pinned, not :latest.
+IMAGE=cowrie/dionaea
+IMAGE_VERSION=0.12.0
 
 SSHD_PORT=2101
 
@@ -247,33 +287,82 @@ fi
 IDENTIFIER=$(echo "${SENSOR_JSON}" | python3 -c "import sys,json; print(json.load(sys.stdin)['identifier'])")
 SECRET=$(echo "${SENSOR_JSON}" | python3 -c "import sys,json; print(json.load(sys.stdin)['secret'])")
 
+# ------------------------------------------------- etc/var template seed
+# The image stages its default config on first run (entrypoint copies
+# template/etc -> etc/dionaea when etc/dionaea is absent; same for var/lib
+# and var/log). Pre-seed from the image itself so the bind-mounted dirs are
+# complete before dionaea ever starts and the entrypoint never has to
+# touch them. No-op on re-runs (cp -au only copies newer files).
+log 'Seeding ./etc and ./var from the image template...'
+mkdir -p etc var
+docker run --rm \
+  -v "${PWD}/etc:/seed/etc" \
+  -v "${PWD}/var:/seed/var" \
+  --entrypoint /bin/sh "${IMAGE}:${IMAGE_VERSION}" -c '
+    set -e
+    cd /seed/etc && cp -au /opt/dionaea/template/etc/. .
+    cd /seed/var && cp -au /opt/dionaea/template/lib . && cp -au /opt/dionaea/template/log .
+  '
+
+# ------------------------------------------------- hpfeeds ihandler config
+# The upstream entrypoint has NO hpfeeds env handling — dionaea.cfg loads
+# ihandlers-enabled/*.yaml, so generate the yaml directly. Regenerated on
+# every run so ident/secret stay in sync with sensor.json.
+log 'Generating ihandlers-enabled/hpfeeds.yaml...'
+mkdir -p etc/dionaea/ihandlers-enabled
+cat > etc/dionaea/ihandlers-enabled/hpfeeds.yaml <<EOF
+- name: hpfeeds
+  config:
+    server: "${SERVER}"
+    port: 10000
+    ident: "${IDENTIFIER}"
+    secret: "${SECRET}"
+    reconnect_timeout: 10.0
+EOF
+
+# ------------------------------------------------- blackhole: no telnet 23
+# The image default blackhole.yaml also listens on 23/tcp; cowrie owns
+# host port 23 when co-located. DNS/NTP only.
+log 'Writing services-enabled/blackhole.yaml (telnet removed for cowrie)...'
+cat > etc/dionaea/services-enabled/blackhole.yaml <<'EOF'
+- name: blackhole
+  config:
+    services:
+      # DNS
+      - port: 53
+        protocol: udp
+      - port: 53
+        protocol: tcp
+
+      # NTP
+      - port: 123
+        protocol: udp
+EOF
+
+# ------------------------------------------------- bind-mount ownership
+# dionaea execs as its system `dionaea` user (useradd -r — the uid is NOT
+# 1000 and typically differs from the host user), so the root/axon-owned
+# host dirs must belong to that uid or captures/sqlite writes fail.
+DIONAEA_UIDGID=$(docker run --rm --entrypoint /bin/sh "${IMAGE}:${IMAGE_VERSION}" -c 'echo "$(id -u dionaea):$(id -g dionaea)"')
+log "chown ./etc ./var to container dionaea uid:gid (${DIONAEA_UIDGID})..."
+chown -R "${DIONAEA_UIDGID}" etc var
+
 log 'Creating docker-compose.yml...'
 cat << EOF > docker-compose.yml
 services:
   dionaea:
-    image: ${IMAGE}:${VERSION}
+    image: ${IMAGE}:${IMAGE_VERSION}
     restart: always
     network_mode: host
     cap_add:
       - NET_ADMIN
     volumes:
+      # Full config tree (dionaea.cfg, services-enabled/, ihandlers-enabled/
+      # with the generated hpfeeds.yaml) — persists across recreates.
+      - ./etc:/opt/dionaea/etc
       # Captured files, bistreams and the sqlite database persist here;
       # clean up periodically on 1GB-RAM Pis.
       - ./var:/opt/dionaea/var
-    env_file:
-      - dionaea.env
-EOF
-log 'Done!'
-
-# The image entrypoint turns these into ihandlers-enabled/hpfeeds.yaml on
-# first start; no hand-written yaml needed.
-log 'Creating dionaea.env...'
-cat << EOF > dionaea.env
-HPFEEDS_SERVER=${SERVER}
-HPFEEDS_PORT=10000
-HPFEEDS_IDENT=${IDENTIFIER}
-HPFEEDS_SECRET=${SECRET}
-HPFEEDS_RECONNECT_TIMEOUT=10.0
 EOF
 log 'Done!'
 
@@ -284,4 +373,5 @@ docker compose ps
 echo ''
 echo 'Dionaea sensor deployed.'
 echo '  - Host-network ports: 21, 42, 80, 135, 445, 1433, 1883, 3306, 5060, 11211, 27017, 1723.'
+echo '  - hpfeeds ihandler config: ./dionaea/etc/dionaea/ihandlers-enabled/hpfeeds.yaml'
 echo '  - Type "docker compose ps" / "docker compose logs" in ./dionaea/ to inspect.'

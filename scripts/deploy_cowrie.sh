@@ -1,19 +1,23 @@
 #!/bin/bash
 #
-# Deploy the CHN cowrie sensor (ax0n/cowrie — multi-arch build of upstream
-# cowrie v3.1.14 + hpfeeds3 output) publishing to a CHN hpfeeds broker.
+# Deploy the CHN cowrie sensor (main-line cowrie/cowrie — official upstream
+# image, cowrie v3.1.14 + hpfeeds3 output built in) publishing to a CHN
+# hpfeeds broker.
 #
 # Usage: deploy_cowrie.sh <CHN_SERVER_URL> <DEPLOY_KEY> [ARCH]
 #   e.g. sudo bash deploy.sh https://mhn.h-i-r.net AyBab7u
 #
 # ARCH ($3) is accepted for UI-compat (the Deploy tab appends "-arm" when
-# the ARM architecture dropdown is selected) but is ignored: ax0n/cowrie:2.3.0
-# is multi-arch (linux/amd64 + linux/arm/v7 + linux/arm64), so Docker pulls
-# the right manifest automatically. Upstream cowrie/cowrie:3.1.14 itself has
-# no arm/v7 manifest, which is why we ship the ax0n wrapper build.
+# the ARM architecture dropdown is selected) but is ignored: cowrie/cowrie
+# is multi-arch (linux/amd64 + linux/arm64), so Docker pulls the right
+# manifest automatically. 32-bit ARM (arm/v7 — Pi 2 / Zero W class) is
+# DEPRECATED: upstream publishes no arm/v7 manifest; use the legacy
+# ax0n/cowrie:2.3.0 wrapper build for those boards.
 #
-# Target hardware: anything from a Raspberry Pi 2 (BCM2836, ARMv7 32-bit,
-# 1GB RAM) up to Pi 3/4/5 / Zero 2W (arm64) and plain x86_64 VMs.
+# Target hardware: Raspberry Pi 3/4/5, Zero 2W (arm64) or plain x86_64.
+# The image is distroless-based and runs as non-root uid 999; its state
+# lives in /cowrie/cowrie-git/{var,etc} (unmounted here — logs go to
+# docker logs, session state is ephemeral, fine for a honeypot).
 #
 # Layout: everything lives in ./cowrie/ (docker-compose.yml, cowrie.env,
 # sensor.json) so co-located honeypots (e.g. dionaea) never clobber each
@@ -49,12 +53,12 @@ DEPLOY=$2
 ARCH=${3:-}
 SERVER=$(echo "${URL}" | awk -F/ '{print $3}')
 
-# Upstream cowrie release packaged in the image (github tag v3.1.14).
+# Upstream cowrie release the image is pinned to (github tag v3.1.14;
+# DockerHub tag has no "v" prefix).
 VERSION=3.1.14
-# CHN's multi-arch wrapper image (amd64 + arm/v7 + arm64); 2.3.0 is CHN's
-# bundle numbering — cowrie inside the image is ${VERSION}.
-IMAGE=ax0n/cowrie
-IMAGE_VERSION=2.3.0
+# Main-line maintainer image (amd64 + arm64). Pinned, not :latest.
+IMAGE=cowrie/cowrie
+IMAGE_VERSION=${VERSION}
 
 SSHD_PORT=2101
 
